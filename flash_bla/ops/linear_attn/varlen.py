@@ -300,16 +300,17 @@ def _varlen_bwd_input_kernel(
             other=0.0,
         )
         km = tl.load(KM + off_nh * DK + offs_k, mask=offs_k < DK, other=0.0)
-        ds = tl.load(
-            DS + off_nh * DK * DV + offs_k[:, None] * DV + offs_v[None, :],
-            mask=(offs_k[:, None] < DK) & (offs_v[None, :] < DV),
-            other=0.0,
-        )
         dkm = tl.load(DKM + off_nh * DK + offs_k, mask=offs_k < DK, other=0.0)
 
         z = tl.sum(q * km[None, :], axis=1) + eps
         dz = -tl.sum(o * do, axis=1) / z
         dq = tl.dot(do, tl.trans(s), allow_tf32=False) / z[:, None] + dz[:, None] * km[None, :]
+        # Finish using S before staging dS so the two state tiles can reuse shared memory.
+        ds = tl.load(
+            DS + off_nh * DK * DV + offs_k[:, None] * DV + offs_v[None, :],
+            mask=(offs_k[:, None] < DK) & (offs_v[None, :] < DV),
+            other=0.0,
+        )
         dk = tl.dot((v * seq_scale).to(v.dtype), tl.trans(ds), allow_tf32=False) + dkm[None, :] / length
         dv = tl.dot(k, ds, allow_tf32=False) * seq_scale
 
