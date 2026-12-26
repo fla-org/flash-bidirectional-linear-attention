@@ -53,3 +53,17 @@ def test_varlen_linear_attention_oversized_max_seqlen():
     expected = varlen_linear_attention(q, k, v, cu_seqlens, int(lengths.max()))
     oversized = varlen_linear_attention(q, k, v, cu_seqlens, q.shape[0])
     torch.testing.assert_close(oversized, expected)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required")
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+def test_varlen_linear_attention_zero_eps_partial_block(dtype):
+    cu_seqlens = torch.tensor([0, 1, 5], dtype=torch.int32, device="cuda")
+    q, k, v = [torch.ones(5, 1, 16, dtype=dtype, device="cuda", requires_grad=True) for _ in range(3)]
+    # Every valid denominator is 16. Only the padded rows would divide by zero.
+    out = varlen_linear_attention(q, k, v, cu_seqlens, 4, eps=0.0)
+    out.backward(torch.ones_like(out))
+    torch.testing.assert_close(out, torch.ones_like(out))
+    torch.testing.assert_close(q.grad, torch.zeros_like(q))
+    torch.testing.assert_close(k.grad, torch.zeros_like(k))
+    torch.testing.assert_close(v.grad, torch.ones_like(v))

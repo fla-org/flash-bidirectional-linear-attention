@@ -213,7 +213,8 @@ def _varlen_bwd_state_kernel(
             other=0.0,
         )
 
-        z = tl.sum(q * km[None, :], axis=1) + eps
+        # Keep padded rows out of both reductions even when eps is zero.
+        z = tl.where(mask_l, tl.sum(q * km[None, :], axis=1) + eps, 1.0)
         ds += tl.dot(tl.trans((q / z[:, None]).to(do.dtype)), do, allow_tf32=False)
         dz = -tl.sum(o * do, axis=1) / z
         dkm += tl.sum(dz[:, None] * q, axis=0)
